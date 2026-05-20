@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>全国地震観測モニター Web版</title>
+    <style>
+        :root {
+            --bg-main: #050A0F;
+            --bg-side: #0A1018;
+            --bg-cell: #101D29;
+            --border-cell: #1A2634;
+            --text-normal: #A0B0C0;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-main);
+            color: #FFFFFF;
+            font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+            display: flex;
+            flex-direction: row; /* 基本は横並び（PC & スマホ横画面用） */
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* メインエリア */
+        #main-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            padding: 15px;
+            box-sizing: border-box;
+            overflow-y: auto;
+            transition: transform 0.3s ease; /* スワイプアニメーション用 */
+        }
+
+        /* ヘッダー */
+        #header {
+            display: flex;
+            justify-content: space-between;
+            border-bottom: 2px solid var(--border-cell);
+            padding-bottom: 10px;
+            margin-bottom: 15px;
+            flex-shrink: 0;
+        }
+
+        #epicenter-box {
+            flex: 1;
+            min-width: 0;
+        }
+
+        #history-warning {
+            color: #FF0000;
+            font-weight: bold;
+            font-size: 1rem;
+            margin: 0;
+        }
+
+        #location-label {
+            color: #00FF00;
+            font-size: 0.85rem;
+            margin: 2px 0;
+        }
+
+        #epicenter-name {
+            font-size: 2.8rem;
+            font-weight: bold;
+            margin: 5px 0;
+            color: #FFFFFF;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        #info-detail {
+            color: var(--text-normal);
+            font-size: 1rem;
+            margin: 3px 0;
+            line-height: 1.3;
+        }
+
+        #arrival-timer {
+            color: #FFFF00;
+            font-size: 1.5rem;
+            font-family: 'Courier New', monospace;
+            font-weight: bold;
+        }
+
+        /* 市町村別詳細ボタン */
+        #detail-nav-btn {
+            display: none;
+            background-color: #FFD700;
+            color: #000000;
+            font-weight: bold;
+            border: none;
+            padding: 6px 12px;
+            font-size: 0.9rem;
+            margin-top: 5px;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+
+        #btn-group {
+            display: flex;
+            gap: 8px;
+            align-items: flex-start;
+            flex-wrap: wrap;
+            margin-left: 10px;
+        }
+
+        button.ui-btn {
+            background-color: #1A2634;
+            color: #FFFFFF;
+            border: 1px solid var(--border-cell);
+            padding: 6px 12px;
+            cursor: pointer;
+            border-radius: 4px;
+            font-size: 0.85rem;
+            white-space: nowrap;
+        }
+
+        /* 都道府県グリッド（写真と同じ10列構成） */
+        #grid-container {
+            flex: 1;
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            gap: 4px;
+        }
+
+        .pref-cell {
+            background-color: var(--bg-cell);
+            border: 1px solid var(--border-cell);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            box-sizing: border-box;
+            position: relative;
+            aspect-ratio: 1 / 1;
+            min-height: 0;
+            padding: 4px;
+            user-select: none; /* 長押し時の文字選択を防止 */
+            -webkit-user-select: none;
+        }
+
+        .pref-name {
+            font-size: 11px;
+            color: var(--text-normal);
+            transform: scale(0.9);
+        }
+
+        .hypo-label {
+            font-size: 9px;
+            color: #FF00FF;
+            font-weight: bold;
+            display: none;
+            position: absolute;
+            top: 2px;
+        }
+
+        .pref-intensity {
+            font-size: 1.8rem;
+            font-family: 'Courier New', monospace;
+            font-weight: bold;
+            line-height: 1;
+            margin-top: auto;
+            margin-bottom: auto;
+        }
+
+        /* サイドバー（写真の右側デザインを再現） */
+        #sidebar {
+            width: 320px;
+            background-color: var(--bg-side);
+            display: flex;
+            flex-direction: column;
+            border-left: 2px solid var(--border-cell);
+            box-sizing: border-box;
+            flex-shrink: 0;
+            transition: transform 0.3s ease;
+        }
+
+        #clock-box {
+            background-color: #161B22;
+            padding: 12px;
+            text-align: center;
+        }
+
+        #date-label {
+            color: var(--text-normal);
+            font-family: 'Courier New', monospace;
+            font-size: 1rem;
+            margin: 0;
+        }
+
+        #clock-label {
+            color: #00F2FF;
+            font-family: 'Courier New', monospace;
+            font-size: 1.8rem;
+            font-weight: bold;
+            margin: 3px 0 0 0;
+        }
+
+        #history-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px;
+            font-size: 0.85rem;
+        }
+
+        .history-item {
+            border-bottom: 1px dashed var(--border-cell);
+            padding: 8px 4px;
+            cursor: pointer;
+        }
+
+        /* 詳細表示用の画面レイヤー */
+        #detail-layer {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-color: var(--bg-main);
+            z-index: 100;
+            flex-direction: column;
+            box-sizing: border-box;
+        }
+
+        #detail-nav {
+            background-color: #1A2634;
+            padding: 15px 20px;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            flex-shrink: 0;
+        }
+
+        #pref-container {
+            flex: 1;
+            width: 100%;
+            padding: 15px;
+            box-sizing: border-box;
+            overflow-y: auto;
+        }
+
+        #pref-sel-frame {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+            gap: 8px;
+            width: 100%;
+            max-width: 900px;
+            margin: 0 auto;
+        }
+
+        button.pref-btn {
+            padding: 12px 6px;
+            font-size: 0.95rem;
+            font-weight: bold;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        #city-scroll {
+            display: none;
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            font-size: 1.1rem;
+            white-space: pre-wrap;
+            line-height: 1.6;
+        }
+
+        /* 📱 縦画面（スマホの縦持ち）の時だけのデザイン */
+        @media (max-width: 768px) and (orientation: portrait) {
+            body {
+                flex-direction: column;
+                overflow-y: auto;
+                height: 100vh;
+            }
+            #main-container {
+                flex: none;
+                height: calc(100vh - 120px);
+            }
+            #header {
+                flex-direction: column;
+                gap: 10px;
+            }
+            #epicenter-name {
+                font-size: 2rem;
+            }
+            #btn-group {
+                margin-left: 0;
+            }
+            #grid-container {
+                grid-template-columns: repeat(6, 1fr); /* 縦画面時は6列 */
+            }
+            .pref-intensity {
+                font-size: 1.4rem;
+            }
+            #sidebar {
+                width: 100%;
+                height: auto;
+                border-left: none;
+                border-top: 2px solid var(--border-cell);
+            }
+            #history-list {
+                max-height: 200px;
+            }
+            #pref-sel-frame {
+                grid-template-columns: repeat(3, 1fr); 
+            }
+        }
+
+        /* 🔄 スマホの【横画面（横向き）】の時：PC版（写真）の見た目へ自動変形 */
+        @media (max-width: 950px) and (orientation: landscape) {
+            body {
+                flex-direction: row; /* 写真と同じ左右分割 */
+            }
+            #main-container {
+                padding: 10px;
+            }
+            #epicenter-name {
+                font-size: 2rem;
+            }
+            #grid-container {
+                grid-template-columns: repeat(10, 1fr); /* 横画面なので写真と同じ10列を維持！ */
+            }
+            .pref-intensity {
+                font-size: 1.3rem;
+            }
+            #sidebar {
+                width: 260px; /* 横幅を少しスマートにしてグリッドを確保 */
+                border-left: 2px solid var(--border-cell);
+                border-top: none;
+            }
+            #clock-label {
+                font-size: 1.5rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="main-container">
+        <div id="header">
+            <div id="epicenter-box">
+                <p id="history-warning"></p>
+                <div id="location-label">📍 監視地点: 取得中...</div>
+                <h1 id="epicenter-name">データ受信待機...</h1>
+                <p id="info-detail"></p>
+                <button id="detail-nav-btn" onclick="showPrefSelector()">市町村別詳細を表示 ≫</button>
+                <div id="arrival-timer"></div>
+            </div>
+            <div id="btn-group">
+                <button class="ui-btn" onclick="reDisplayLastEew()" style="color: #00FF00; font-weight: bold;">再表示</button>
+                <button class="ui-btn" onclick="resetUI()">クリア</button>
+                <button class="ui-btn" onclick="setZipCode()" style="color: #00F2FF;">地点設定</button>
+            </div>
+        </div>
+
+        <div id="grid-container">
+            </div>
+    </div>
+
+    <div id="sidebar">
+        <div id="clock-box">
+            <p id="date-label">----/--/--</p>
+            <p id="clock-label">--:--:--</p>
+        </div>
+        <div id="history-list">
+            履歴情報を読み込み中...
+        </div>
+    </div>
+
+    <div id="detail-layer">
+        <div id="detail-nav">
+            <button onclick="hideDetailLayer()" style="background-color: #445566; color: white; border:none; padding: 10px 20px; font-weight:bold; cursor:pointer; font-size:1rem;">≪ 戻る</button>
+            <span id="layer-title" style="color: #00F2FF; font-size: 1.1rem; font-weight: bold;">各都道府県 市町村別震度一覧</span>
+        </div>
+        <div id="pref-container">
+            <div id="pref-sel-frame"></div>
+        </div>
+        <div id="city-scroll"></div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
